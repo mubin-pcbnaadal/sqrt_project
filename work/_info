@@ -1,0 +1,177 @@
+m255
+K4
+z2
+!s11e vcom 2020.1 2020.02, Feb 28 2020
+13
+!s112 1.1
+!i10d 8192
+!i10e 25
+!i10f 100
+cModel Technology
+Z0 dC:/Users/Mubin/Documents/sqrt_project
+Esqrt_newton
+Z1 w1796593541
+Z2 DPx4 ieee 11 numeric_std 0 22 aU^R8eGcicLcUFIaBQSL>3
+Z3 DPx3 std 6 textio 0 22 zE1`LPoLg^DX3Oz^4Fj1K3
+Z4 DPx4 ieee 14 std_logic_1164 0 22 cVAk:aDinOX8^VGI1ekP<3
+!i122 2
+R0
+Z5 8src/sqrt_newton.vhd
+Z6 Fsrc/sqrt_newton.vhd
+l0
+L30 1
+VnL;][3lXdBY55;i8O@6?K1
+!s100 0e3HNif[2>l0X[XQ28B_n2
+Z7 OV;C;2020.1;71
+32
+Z8 !s110 1796698354
+!i10b 1
+Z9 !s108 1796698354.000000
+Z10 !s90 -reportprogress|300|src/sqrt_newton.vhd|tb/tb_sqrt_newton.vhd|
+Z11 !s107 tb/tb_sqrt_newton.vhd|src/sqrt_newton.vhd|
+!i113 1
+Z12 tExplicit 1 CvgOpt 0
+Abehavioral
+R2
+R3
+R4
+Z13 DEx4 work 11 sqrt_newton 0 22 nL;][3lXdBY55;i8O@6?K1
+!i122 2
+l53
+L44 86
+V77A=PHS576<a153f_`a`R0
+!s100 SA8MjBGNIzi`4J0OGLXS61
+R7
+32
+R8
+!i10b 1
+R9
+R10
+R11
+!i113 1
+R12
+Esqrt_seq
+Z14 w1796504170
+R2
+R3
+R4
+!i122 3
+R0
+Z15 8src/sqrt_seq.vhd
+Z16 Fsrc/sqrt_seq.vhd
+l0
+L24 1
+V:cAQFXLO@L6XN026U^DEP2
+!s100 iU24LQK8=UZG65IXoSF6B0
+R7
+32
+Z17 !s110 1796699737
+!i10b 1
+Z18 !s108 1796699737.000000
+Z19 !s90 -reportprogress|300|src/sqrt_seq.vhd|tb/tb_sqrt_seq.vhd|
+Z20 !s107 tb/tb_sqrt_seq.vhd|src/sqrt_seq.vhd|
+!i113 1
+R12
+Abehavioral
+R2
+R3
+R4
+Z21 DEx4 work 8 sqrt_seq 0 22 :cAQFXLO@L6XN026U^DEP2
+!i122 3
+l49
+Z22 L38 71
+Z23 V=A9C?czb^c`_X^2UMF0nH0
+Z24 !s100 iJ7`M0e<YjGiS4Dgl:mLk0
+R7
+32
+R17
+!i10b 1
+R18
+R19
+R20
+!i113 1
+R12
+Etb_sqrt_newton
+Z25 w1796593542
+R2
+R3
+R4
+!i122 2
+R0
+Z26 8tb/tb_sqrt_newton.vhd
+Z27 Ftb/tb_sqrt_newton.vhd
+l0
+Z28 L11 1
+VSiX:UGic^732zU_`<gJER3
+!s100 N[SHiFM=7LNRHBO<k3l>X3
+R7
+32
+R8
+!i10b 1
+R9
+R10
+R11
+!i113 1
+R12
+Asim
+R13
+R2
+R3
+R4
+DEx4 work 14 tb_sqrt_newton 0 22 SiX:UGic^732zU_`<gJER3
+!i122 2
+l65
+L14 128
+Vc8T^Z<<VRG`zd2nj[NeZ[1
+!s100 Z7eLA_G?YD2aA11=N4>f30
+R7
+32
+R8
+!i10b 1
+R9
+R10
+R11
+!i113 1
+R12
+Etb_sqrt_seq
+Z29 w1796504171
+R2
+R3
+R4
+!i122 3
+R0
+Z30 8tb/tb_sqrt_seq.vhd
+Z31 Ftb/tb_sqrt_seq.vhd
+l0
+R28
+V9gV>PS60DNCn7GNgUcRDU1
+!s100 @97Of2Lddmn`:^LY1d2D40
+R7
+32
+R17
+!i10b 1
+R18
+R19
+R20
+!i113 1
+R12
+Asim
+R21
+R2
+R3
+R4
+Z32 DEx4 work 11 tb_sqrt_seq 0 22 9gV>PS60DNCn7GNgUcRDU1
+!i122 3
+l33
+Z33 L14 93
+Z34 V=JCHIW5;S>jH5_M8zgg[I3
+Z35 !s100 ^YEB6b@E32HJ<EMXiLAFE2
+R7
+32
+R17
+!i10b 1
+R18
+R19
+R20
+!i113 1
+R12

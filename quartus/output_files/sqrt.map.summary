@@ -1,0 +1,16 @@
+Analysis & Synthesis Status : Successful - Tue Dec  8 04:11:49 2026
+Quartus Prime Version : 25.1std.0 Build 1129 10/21/2025 SC Lite Edition
+Revision Name : sqrt
+Top-level Entity Name : sqrt_seq
+Family : MAX 10
+Total logic elements : 214
+    Total combinational functions : 214
+    Dedicated logic registers : 138
+Total registers : 138
+Total pins : 100
+Total virtual pins : 0
+Total memory bits : 0
+Embedded Multiplier 9-bit elements : 0
+Total PLLs : 0
+UFM blocks : 0
+ADC blocks : 0

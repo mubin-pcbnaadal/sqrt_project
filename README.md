@@ -7,6 +7,8 @@ Target FPGA: Intel **MAX 10** (10M50DAF484C6GES, DE10-Lite) · Tools: Quartus Pr
 > 64-bit number in **five different ways**, prove each one gives the right answer,
 > and compare which is **faster** and which is **smaller**.
 
+> 📘 **How every file works, with the theory behind it:** see [`docs/CODE_GUIDE.md`](docs/CODE_GUIDE.md).
+
 ---
 
 ## Table of contents
@@ -17,9 +19,11 @@ Target FPGA: Intel **MAX 10** (10M50DAF484C6GES, DE10-Lite) · Tools: Quartus Pr
 5. [Architecture 1 – Sequential Newton](#5-architecture-1--sequential-newton)
 6. [Architecture 2 – Sequential non-restoring](#6-architecture-2--sequential-non-restoring)
 7. [Architecture 3 – Combinational](#7-architecture-3--combinational)
-8. [Comparison so far](#8-comparison-so-far)
-9. [Project status – done and left](#9-project-status--done-and-left)
-10. [Repository structure and how to run](#10-repository-structure-and-how-to-run)
+8. [Architecture 4 – Pipelined](#8-architecture-4--pipelined)
+9. [Architecture 5 – Structural](#9-architecture-5--structural-one-addersubtracter)
+10. [Comparison so far](#10-comparison-so-far)
+11. [Project status – done and left](#11-project-status--done-and-left)
+12. [Repository structure and how to run](#12-repository-structure-and-how-to-run)
 
 ---
 
@@ -326,13 +330,141 @@ is 2^33 − 2, which just fits in a 34-bit signed register.
   (A → reg → sqrt_comb → reg → Result). Its Fmax measures the full delay: **delay ≈ 1 / Fmax**.
   It is used only in Quartus.
 
-**Verification (GHDL):** all 8 test values correct, and every input for n = 1 … 9 gave 0 errors.
+### Simulation: all tests
+![Arch 3 – overview of all tests](docs/images/arch3_comb_overview.png)
 
-**Status:** ⏳ ModelSim waveform and Quartus results still to be collected.
+There is no clock, start or finished. **Result changes at the same moment as A**, because the
+answer comes straight out of the logic.
+
+**Transcript (ModelSim):**
+```
+A = 0                     ->  Result = 0
+A = 1                     ->  Result = 1
+A = 7                     ->  Result = 2
+A = 15                    ->  Result = 3
+A = 512                   ->  Result = 22
+A = 5499030               ->  Result = 2345
+A = 1194877489            ->  Result = 34567
+A = 18446744073709551615  ->  Result = 4294967295
+```
+No `** Error`. In addition, every input for n = 1 … 9 was checked with 0 errors.
+
+**Status:** ✅ simulation done · ⏳ Quartus Fmax and resources still to be collected (on the MAX 10 machine).
 
 ---
 
-## 8. Comparison so far
+## 8. Architecture 4 – Pipelined
+
+**Files:** [`src/sqrt_pipe.vhd`](src/sqrt_pipe.vhd) · **Testbench:** [`tb/tb_sqrt_pipe.vhd`](tb/tb_sqrt_pipe.vhd)
+
+- Architecture 3's chain of 32 add/subtract stages is cut by a **register after every stage**:
+  32 pipeline stages, each holding its own copy of D, R and Z.
+- A new A can enter on **every clock cycle**. Each value needs 32 clocks to cross the pipeline
+  (**latency = 32**), but once the pipeline is full **one result leaves every clock**
+  (**throughput = 1 result / clock**).
+- Handshake: `start` = "this A is valid", `finished` = "this Result is valid".
+  A **valid bit** (`Vp`) travels through the pipeline next to the data.
+- Only the valid bits are reset. The data registers don't need a reset, so `Result` shows
+  `X` until the first real value arrives, while `finished` = 0.
+
+### Special test: a new A on every clock
+The testbench sends **18 values on 18 consecutive clocks** (the 7 required values plus
+11 edge cases such as 2⁶⁴−1, (2³²−1)² and the Newton worst case). For each result it checks
+the value **and** that it arrives exactly 32 cycles after its input.
+
+### Simulation: overview
+![Arch 4 – overview](docs/images/arch4_pipe_overview.png)
+
+`start` = 1 from 50 ns to 230 ns (18 inputs); `finished` = 1 from 365 ns to 545 ns
+(18 results, **no gap**). The output stream has the same shape as the input stream,
+shifted by 32 clocks.
+
+### Simulation: input side
+![Arch 4 – inputs](docs/images/arch4_pipe_inputs.png)
+
+### Simulation: output side
+![Arch 4 – outputs](docs/images/arch4_pipe_outputs.png)
+
+One new result per clock: 0, 1, 2, 3, 22, 2345, 34567, … Two consecutive inputs
+(2⁶⁴−2 and (2³²−1)²) both give 4294967295, so `Result` stays the same for two clocks.
+
+### Simulation: the pipeline filling up
+![Arch 4 – valid bits](docs/images/arch4_pipe_valid.png)
+
+`Vp` (32 valid bits) is shown as a signed number: −2147483648, −1073741824, … are
+`1000…`, `1100…`, `1110…` in binary. **Each clock, one more stage holds valid data.**
+
+**Transcript (ModelSim, end):**
+```
+A = 0                     ->  Result = 0           (latency 32)
+A = 512                   ->  Result = 22          (latency 32)
+A = 1194877489            ->  Result = 34567       (latency 32)
+...
+18 results received on 18 consecutive clock cycles, 0 error(s)
+```
+
+**Status:** ✅ simulation done · ⏳ Quartus Fmax and resources
+
+---
+
+## 9. Architecture 5 – Structural (one adder/subtracter)
+
+**Files:** [`src/struct_blocks.vhd`](src/struct_blocks.vhd), [`src/struct_control.vhd`](src/struct_control.vhd),
+[`src/sqrt_struct.vhd`](src/sqrt_struct.vhd) · **Testbench:** [`tb/tb_sqrt_struct.vhd`](tb/tb_sqrt_struct.vhd)
+
+Same algorithm as Architecture 2, but built by hand from **elementary blocks** connected with
+`port map`, with a separate **control unit**.
+
+| Block | Entity | Width | Role |
+|---|---|---:|---|
+| Shift register D | `shreg_load2` | 64 | loads A, then shifts left by 2 each iteration |
+| Register R | `reg_clr_en` | 34 | partial remainder (signed), cleared on load |
+| Shift register Z | `shreg_clr1` | 32 | result, shifts in one new bit per iteration |
+| Adder/subtracter | `addsub` | 34 | **the only arithmetic block**: R_shift ± (Z & R_sign & 1) |
+| Control unit | `struct_control` | – | FSM IDLE → COMPUTE → DONE + 5-bit down counter |
+
+**Control signals:** `load` (IDLE and start: load A, clear R and Z), `iter` (COMPUTE: all
+registers update), `sub` = not sign(R) (1 = subtract, 0 = add), `finished` (state DONE).
+
+**Single adder/subtracter trick:** a − b = a + not(b) + 1. The block computes
+`(a & '1') + ((b xor sub) & sub)` and drops the lowest bit, so one adder does both operations.
+
+### Simulation: all tests
+![Arch 5 – overview](docs/images/arch5_struct_overview.png)
+
+8 computations, each one `start` pulse → 32 clocks in COMPUTE → one `finished` pulse.
+
+### Simulation: one full computation (A = 512)
+![Arch 5 – zoom on A = 512](docs/images/arch5_struct_zoom_512.png)
+
+`load` pulses once, `cnt` counts 31 → 0 during COMPUTE, `iter` stays 1. For the first 27 clocks
+the leading zeros of 512 give zero result bits; in the last 5 clocks `Z_q` builds the answer.
+
+### Simulation: the last iterations
+![Arch 5 – end of A = 512](docs/images/arch5_struct_zoom_512_end.png)
+
+`Z_q` = 1 → 2 → 5 → 11 → **22** (binary 1, 10, 101, 1011, 10110). `sub` follows the sign of R,
+switching the adder between add and subtract. The final R = −17 is the remainder before
+correction: −17 + (2·22 + 1) = 28 = 512 − 22².
+
+**Transcript (ModelSim):**
+```
+A = 0                     ->  Result = 0           (33 clock cycles)
+A = 1                     ->  Result = 1           (33 clock cycles)
+A = 7                     ->  Result = 2           (33 clock cycles)
+A = 15                    ->  Result = 3           (33 clock cycles)
+A = 512                   ->  Result = 22          (33 clock cycles)
+A = 5499030               ->  Result = 2345        (33 clock cycles)
+A = 1194877489            ->  Result = 34567       (33 clock cycles)
+A = 18446744073709551615  ->  Result = 4294967295  (33 clock cycles)
+```
+No `ERROR`. Same results and timing as Architecture 2, as expected.
+
+**Status:** ✅ simulation done · ⏳ Quartus Fmax and resources
+
+---
+
+## 10. Comparison so far
 
 n = 32, MAX 10, Slow 1200 mV 85 °C timing model (worst case)
 
@@ -341,8 +473,8 @@ n = 32, MAX 10, Slow 1200 mV 85 °C timing model (worst case)
 | 1 – Sequential Newton | 5 071 | 100 | 3.3 MHz | 8 | ≈ 2.42 µs |
 | 2 – Sequential non-restoring | **215** | 138 | **240.91 MHz** | 33 | **≈ 137 ns** |
 | 3 – Combinational | ⏳ | ⏳ | ⏳ | 0 (pure logic) | ⏳ |
-| 4 – Pipelined | – | – | – | – | – |
-| 5 – Structural | – | – | – | – | – |
+| 4 – Pipelined | ⏳ | ⏳ | ⏳ | latency 32, then 1 result / clock | ⏳ |
+| 5 – Structural | ⏳ | ⏳ | ⏳ | 33 | ⏳ |
 
 ### What this shows so far
 - Newton needs **4× fewer cycles**, but each cycle is **73× longer** because of the
@@ -353,27 +485,28 @@ n = 32, MAX 10, Slow 1200 mV 85 °C timing model (worst case)
 
 ---
 
-## 9. Project status – done and left
+## 11. Project status – done and left
 
 ### Done ✅
 - [x] Quartus project on MAX 10 and ModelSim simulation flow
 - [x] **Arch 1 – Newton:** code, testbench, simulation, synthesis, waveforms
 - [x] **Arch 2 – Non-restoring sequential:** code, testbench, simulation, synthesis, waveforms
-- [x] **Arch 3 – Combinational:** code, timing wrapper and testbench written and verified (GHDL)
+- [x] **Arch 3 – Combinational:** code, timing wrapper, testbench, ModelSim simulation and waveform
+- [x] **Arch 4 – Pipelined:** code, special testbench (A changes every clock), ModelSim simulation and
+      waveforms: 18 results on 18 consecutive clocks, latency exactly 32, 0 errors
+- [x] **Arch 5 – Structural:** elementary blocks + FSM control unit + `port map` top level,
+      **one adder/subtracter**, ModelSim simulation and waveforms, 0 errors
+- [x] All 5 architectures also checked exhaustively for small n (n = 1 … 8 or 9) with GHDL: 0 errors
 
 ### Left to do ⏳
-- [ ] **Arch 3:** ModelSim waveform, Quartus Fmax and resources
-- [ ] **Arch 4 – Pipelined:** 32 stages with registers in between, latency 32 clocks,
-      **one new result every clock**, plus the special testbench where **A changes every clock cycle**
-- [ ] **Arch 5 – Structural:** separate blocks (registers, shift registers, multiplexers,
-      **one adder/subtracter**) + FSM control unit, connected with `port map`. Goal: smallest circuit
-- [ ] Simulation and synthesis results for Arch 4 and 5
+- [ ] **Synthesis of Arch 3, 4, 5** (and Arch 1, 2 again on the final device): Flow Summary,
+      Fmax and setup slack with the 50 MHz constraint [`quartus/sqrt_50MHz.sdc`](quartus/sqrt_50MHz.sdc)
 - [ ] Final comparison table and conclusion
 - [ ] Final report (PDF) with the full VHDL code in the appendix
 
 ---
 
-## 10. Repository structure and how to run
+## 12. Repository structure and how to run
 
 ```
 .
@@ -382,19 +515,30 @@ n = 32, MAX 10, Slow 1200 mV 85 °C timing model (worst case)
 │   ├── sqrt_newton.vhd       Arch 1
 │   ├── sqrt_seq.vhd          Arch 2
 │   ├── sqrt_comb.vhd         Arch 3
-│   └── sqrt_comb_reg.vhd     Arch 3 timing wrapper (Quartus only)
+│   ├── sqrt_comb_reg.vhd     Arch 3 timing wrapper (Quartus only)
+│   ├── sqrt_pipe.vhd         Arch 4
+│   ├── struct_blocks.vhd     Arch 5 elementary blocks (registers, shift registers, adder/subtracter)
+│   ├── struct_control.vhd    Arch 5 control unit (FSM)
+│   └── sqrt_struct.vhd       Arch 5 top level (port map)
 ├── tb/                       testbenches (simulation only, never synthesized)
 │   ├── tb_sqrt_newton.vhd
 │   ├── tb_sqrt_seq.vhd
-│   └── tb_sqrt_comb.vhd
-└── docs/images/              waveforms and Quartus screenshots used in this README
+│   ├── tb_sqrt_comb.vhd
+│   ├── tb_sqrt_pipe.vhd      special test: a new A on every clock cycle
+│   └── tb_sqrt_struct.vhd
+├── quartus/
+│   └── sqrt_50MHz.sdc        timing constraint: 50 MHz clock
+└── docs/
+    ├── CODE_GUIDE.md         how every file works + theory
+    └── images/               waveforms and Quartus screenshots used in this README
 ```
 
 ### Simulate (ModelSim Transcript window)
 ```tcl
 cd <path to this folder>
 vlib work
-vcom src/sqrt_seq.vhd tb/tb_sqrt_seq.vhd       # or sqrt_newton / sqrt_comb
+vcom src/sqrt_seq.vhd tb/tb_sqrt_seq.vhd       # or sqrt_newton / sqrt_comb / sqrt_pipe
+# Arch 5: vcom src/struct_blocks.vhd src/struct_control.vhd src/sqrt_struct.vhd tb/tb_sqrt_struct.vhd
 vsim work.tb_sqrt_seq
 add wave -radix unsigned sim:/tb_sqrt_seq/*
 run -all

@@ -25,6 +25,38 @@ architecture sim of tb_sqrt_seq is
 
   signal sim_done : boolean := false;
 
+  -- decimal string of an unsigned of any width (for readable reports)
+  function to_dec (v : unsigned) return string is
+    variable x      : unsigned(v'length-1 downto 0) := v;
+    variable digits : string(1 to 25) := (others => ' ');
+    variable pos    : natural := 25;
+    variable rem10  : natural;
+    variable q      : unsigned(v'length-1 downto 0);
+  begin
+    if x = 0 then
+      return "0";
+    end if;
+    while x /= 0 loop
+      -- long division of x by 10, one bit at a time
+      q     := (others => '0');
+      rem10 := 0;
+      for i in x'range loop
+        rem10 := rem10 * 2;
+        if x(i) = '1' then
+          rem10 := rem10 + 1;
+        end if;
+        if rem10 >= 10 then
+          rem10 := rem10 - 10;
+          q(i)  := '1';
+        end if;
+      end loop;
+      digits(pos) := character'val(character'pos('0') + rem10);
+      pos := pos - 1;
+      x   := q;
+    end loop;
+    return digits(pos+1 to 25);
+  end function;
+
   -- test vectors : A and expected floor(sqrt(A))
   type int_array is array (natural range <>) of natural;
   constant A_VALUES   : int_array := (0, 1, 7, 15, 512, 5499030, 1194877489);
@@ -64,12 +96,12 @@ begin
       end loop;
       -- result is read by the "microprocessor"
       assert unsigned(Result) = expected
-        report "ERROR : sqrt(" & integer'image(to_integer(unsigned(a_val(30 downto 0)))) &
-               ") gave " & integer'image(to_integer(unsigned(Result(30 downto 0)))) &
-               ", expected " & integer'image(to_integer(expected(30 downto 0)))
+        report "ERROR : sqrt(" & to_dec(unsigned(a_val)) &
+               ") gave " & to_dec(unsigned(Result)) &
+               ", expected " & to_dec(expected)
         severity error;
-      report "A = " & integer'image(to_integer(unsigned(a_val(30 downto 0)))) &
-             "  ->  Result = " & integer'image(to_integer(unsigned(Result(30 downto 0)))) &
+      report "A = " & to_dec(unsigned(a_val)) &
+             "  ->  Result = " & to_dec(unsigned(Result)) &
              "   (" & integer'image(cycles) & " clock cycles)";
       -- release start, wait for finished to drop
       start <= '0';
@@ -96,7 +128,6 @@ begin
 
     -- extra worst case : A = 2**64 - 1  ->  2**32 - 1
     compute((others => '1'), (others => '1'));
-    report "Extra test A = 2**64-1 checked on all 32 bits (the line above prints only the 31 LSBs)";
 
     report "=== Simulation finished ===";
     sim_done <= true;

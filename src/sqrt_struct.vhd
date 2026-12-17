@@ -1,17 +1,25 @@
 -------------------------------------------------------------------------------
--- Architecture 5 : structural integer square root (non-restoring)
+-- Architecture 5 : structural integer square root (non-restoring)  -- version 2
 --   Result = floor( sqrt(A) ),  A on 2n bits, Result on n bits
 --   Datapath built from elementary blocks (struct_blocks.vhd) with only
---   ONE arithmetic block (addsub), controlled by an FSM (struct_control.vhd).
---   One iteration per clock cycle: n + 1 cycles (1 load + n iterations).
+--   ONE arithmetic block (a plain adder), controlled by an FSM
+--   (struct_control.vhd). One iteration per clock: n + 1 cycles.
 --
--- Datapath (one iteration):
---   R_shift = R(n-1..0) & D(2n-1..2n-2)          -- R*4 + next 2 bits of A (wiring)
---   op      = Z & sign(R) & '1'                  -- 4Z+1 if R >= 0, 4Z+3 if R < 0 (wiring)
---   sub     = not sign(R)                        -- subtract if R >= 0, add if R < 0
---   R_new   = addsub(R_shift, op, sub)           -- the ONLY adder/subtracter
---   Z       = 2Z + not sign(R_new)               -- shift register, serial input
---   D       = D * 4                              -- shift register
+-- Non-restoring iteration (s = sign of R, s = '1' when R < 0):
+--   s = '0' : R_new = 4R + dd - (4Z+1)
+--   s = '1' : R_new = 4R + dd + (4Z+3)
+--
+-- Speed trick: instead of Z the datapath stores  Y = Z xor s  (every bit).
+--   s = '0' : Y = Z     -> not(Y) & "11" = not(4Z+1) + 1 = -(4Z+1)
+--   s = '1' : Y = not Z -> not(Y) & "11" = 4Z+3
+--   so in BOTH cases :  R_new = R_shift + ( not(Y) & "11" )
+--   The adder never has to switch between add and subtract: it is a plain
+--   adder, exactly like the fixed adders the tool builds for Architecture 2.
+--
+-- Y update (s_new = sign of R_new, new root bit = not s_new):
+--   Z_next = 2Z + not s_new ,  Y_next = Z_next xor s_new
+--   =>  Y_next = ( Y(n-2..0) xor (s xor s_new) ) & '1'
+-- Result: Z = Y xor s
 --
 -- Compile order: struct_blocks.vhd, struct_control.vhd, sqrt_struct.vhd
 -------------------------------------------------------------------------------
@@ -40,12 +48,12 @@ architecture structural of sqrt_struct is
   -- datapath signals
   signal D_q     : std_logic_vector(2*n-1 downto 0);      -- D register output
   signal R_q     : std_logic_vector(n+1 downto 0);        -- R register output
-  signal Z_q     : std_logic_vector(n-1 downto 0);        -- Z register output
+  signal Y_q     : std_logic_vector(n-1 downto 0);        -- Y = Z xor s
+  signal s, s_new: std_logic;                             -- signs of R and R_new
   signal R_shift : std_logic_vector(n+1 downto 0);        -- adder input a
   signal op      : std_logic_vector(n+1 downto 0);        -- adder input b
-  signal sub     : std_logic;                             -- adder mode
   signal R_new   : std_logic_vector(n+1 downto 0);        -- adder output
-  signal z_bit   : std_logic;                             -- new result bit
+  signal t       : std_logic;                             -- sign change -> invert Y
 
 begin
 
@@ -66,13 +74,17 @@ begin
   ---------------------------------------------------------------------------
   -- datapath : registers
   ---------------------------------------------------------------------------
+  -- D shifts on EVERY clock (shift = '1') except when A is loaded.
+  -- Its value is only used in COMPUTE, so shifting in IDLE/DONE is harmless,
+  -- and each D bit becomes a simple 2:1 multiplexer (load A / shift) with no
+  -- hold path: one logic level, and no dependence on the 'iter' signal.
   reg_D : entity work.shreg_load2                         -- D : load A, then D = D*4
     generic map (w => 2*n)
     port map (
       clk   => clk,
       reset => reset,
       load  => load,
-      shift => iter,
+      shift => '1',
       d     => A,
       q     => D_q
     );
@@ -88,34 +100,34 @@ begin
       q     => R_q
     );
 
-  reg_Z : entity work.shreg_clr1                          -- Z : clear, then Z = 2Z + bit
+  reg_Y : entity work.shreg_inv1                          -- Y : clear, then shift/invert
     generic map (w => n)
     port map (
-      clk    => clk,
-      reset  => reset,
-      clr    => load,
-      shift  => iter,
-      bit_in => z_bit,
-      q      => Z_q
+      clk   => clk,
+      reset => reset,
+      clr   => load,
+      shift => iter,
+      t     => t,
+      q     => Y_q
     );
 
   ---------------------------------------------------------------------------
-  -- datapath : wiring (no logic) and the single adder/subtracter
+  -- datapath : wiring and the single adder
   ---------------------------------------------------------------------------
-  R_shift <= R_q(n-1 downto 0) & D_q(2*n-1 downto 2*n-2); -- R*4 + D/2**(2n-2)
-  op      <= Z_q & R_q(n+1) & '1';                        -- 4Z+1 or 4Z+3
-  sub     <= not R_q(n+1);                                -- R >= 0 -> subtract
+  s       <= R_q(n+1);                                    -- sign of R
+  R_shift <= R_q(n-1 downto 0) & D_q(2*n-1 downto 2*n-2); -- 4R + next 2 bits of A
+  op      <= (not Y_q) & "11";                            -- -(4Z+1) or 4Z+3
 
-  alu : entity work.addsub                                -- the ONLY arithmetic block
+  alu : entity work.adder                                 -- the ONLY arithmetic block
     generic map (w => n+2)
     port map (
-      a   => R_shift,
-      b   => op,
-      sub => sub,
-      s   => R_new
+      a => R_shift,
+      b => op,
+      s => R_new
     );
 
-  z_bit  <= not R_new(n+1);                               -- R_new >= 0 -> bit = 1
-  Result <= Z_q;
+  s_new  <= R_new(n+1);                                   -- sign of the new R
+  t      <= s xor s_new;                                  -- Y must be re-encoded
+  Result <= Y_q xor (Y_q'range => s);                     -- Z = Y xor s
 
 end architecture structural;

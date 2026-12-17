@@ -2,9 +2,9 @@
 -- Architecture 5 : elementary blocks of the structural datapath
 --   reg_clr_en   : register with synchronous clear and enable     (used for R)
 --   shreg_load2  : register with parallel load and shift-left-by-2 (used for D)
---   shreg_clr1   : register with synchronous clear and shift-left-by-1,
---                  serial input on the LSB                         (used for Z)
---   addsub       : the ONLY arithmetic block, one adder/subtracter
+--   shreg_inv1   : register with synchronous clear and shift-left-by-1 with
+--                  '1' entering on the LSB and conditional inversion (used for Y)
+--   adder        : the ONLY arithmetic block, one w-bit adder
 -------------------------------------------------------------------------------
 
 -------------------------------------------------------------------------------
@@ -78,25 +78,26 @@ begin
 end architecture rtl;
 
 -------------------------------------------------------------------------------
--- shreg_clr1 : w-bit register, synchronous clear or shift left by 1,
---              serial input bit_in enters on the LSB
+-- shreg_inv1 : w-bit register, synchronous clear, or
+--              q <= (q(w-2..0) xor t) & '1'   (shift left by 1, '1' enters on
+--              the LSB, the shifted bits are inverted when t = '1')
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 
-entity shreg_clr1 is
+entity shreg_inv1 is
   generic (w : positive := 8);
   port (
-    clk    : in  std_logic;
-    reset  : in  std_logic;
-    clr    : in  std_logic;                         -- q <= 0
-    shift  : in  std_logic;                         -- q <= 2q + bit_in
-    bit_in : in  std_logic;
-    q      : out std_logic_vector(w-1 downto 0)
+    clk   : in  std_logic;
+    reset : in  std_logic;
+    clr   : in  std_logic;                          -- q <= 0
+    shift : in  std_logic;                          -- shift + conditional inversion
+    t     : in  std_logic;                          -- invert the shifted bits
+    q     : out std_logic_vector(w-1 downto 0)
   );
-end entity shreg_clr1;
+end entity shreg_inv1;
 
-architecture rtl of shreg_clr1 is
+architecture rtl of shreg_inv1 is
   signal q_int : std_logic_vector(w-1 downto 0);
 begin
   process (clk, reset)
@@ -108,9 +109,9 @@ begin
         q_int <= (others => '0');
       elsif shift = '1' then
         if w > 1 then
-          q_int <= q_int(w-2 downto 0) & bit_in;
+          q_int <= (q_int(w-2 downto 0) xor (w-2 downto 0 => t)) & '1';
         else
-          q_int(0) <= bit_in;
+          q_int(0) <= '1';
         end if;
       end if;
     end if;
@@ -119,31 +120,24 @@ begin
 end architecture rtl;
 
 -------------------------------------------------------------------------------
--- addsub : w-bit adder / subtracter, ONE carry chain
---   sub = '0' : s = a + b
---   sub = '1' : s = a - b = a + not(b) + 1
---   The carry-in is injected with one extra LSB so that a single adder is
---   built:  (a & '1') + ((b xor sub) & sub), result bits w downto 1.
+-- adder : w-bit adder, s = a + b  (the ONLY arithmetic block)
+--   A plain addition: no add/sub control input, so each bit fits in one
+--   logic element of the FPGA carry chain (no extra logic level in front).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
-entity addsub is
+entity adder is
   generic (w : positive := 8);
   port (
-    a   : in  std_logic_vector(w-1 downto 0);
-    b   : in  std_logic_vector(w-1 downto 0);
-    sub : in  std_logic;
-    s   : out std_logic_vector(w-1 downto 0)
+    a : in  std_logic_vector(w-1 downto 0);
+    b : in  std_logic_vector(w-1 downto 0);
+    s : out std_logic_vector(w-1 downto 0)
   );
-end entity addsub;
+end entity adder;
 
-architecture rtl of addsub is
-  signal b_x : std_logic_vector(w-1 downto 0);
-  signal sum : unsigned(w downto 0);
+architecture rtl of adder is
 begin
-  b_x <= b xor (b'range => sub);                      -- invert b when subtracting
-  sum <= unsigned(a & '1') + unsigned(b_x & sub);     -- carry-in = sub
-  s   <= std_logic_vector(sum(w downto 1));
+  s <= std_logic_vector(unsigned(a) + unsigned(b));
 end architecture rtl;

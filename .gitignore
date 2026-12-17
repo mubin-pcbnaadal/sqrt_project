@@ -1,0 +1,12 @@
+work/
+transcript
+*.wlf
+*.vcd
+*.cf
+db/
+incremental_db/
+output_files/
+syn/
+simulation/
+*.qws
+*.bak
